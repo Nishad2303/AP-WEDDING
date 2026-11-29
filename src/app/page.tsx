@@ -4,6 +4,7 @@ import { motion, useMotionValueEvent, useReducedMotion, useScroll, useTransform 
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const FRAME_COUNT = 180;
+const INITIAL_FRAME_COUNT = 8;
 const frameUrl = (index: number) => `/frames/ezgif-frame-${String(index + 1).padStart(3, "0")}.webp`;
 
 export default function HomePage() {
@@ -14,7 +15,7 @@ export default function HomePage() {
   const currentFrame = useRef(0);
   const reducedMotion = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: trackRef, offset: ["start start", "end end"] });
-  const titleOpacity = useTransform(scrollYProgress, [0, 0.14], [1, 0]);
+  const titleOpacity = useTransform(scrollYProgress, [0, 0.06], [1, 0]);
   const closingOpacity = useTransform(scrollYProgress, [0.985, 1], [0, 1]);
   const closingScale = useTransform(scrollYProgress, [0.985, 1], [0.72, 1]);
   const [loaded, setLoaded] = useState(0);
@@ -53,6 +54,8 @@ export default function HomePage() {
     const bitmap = cache.current.get(index);
     const context = canvas?.getContext("2d", { alpha: false });
     if (!canvas || !context || !bitmap) return;
+    cache.current.delete(index);
+    cache.current.set(index, bitmap);
 
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.round(window.innerWidth * ratio);
@@ -78,9 +81,14 @@ export default function HomePage() {
   useMotionValueEvent(scrollYProgress, "change", (progress) => {
     if (reducedMotion) return;
     const index = Math.min(FRAME_COUNT - 1, Math.round(progress * (FRAME_COUNT - 1)));
+    const direction = index >= currentFrame.current ? 1 : -1;
     currentFrame.current = index;
     if (cache.current.has(index)) paint(index);
     else void loadFrame(index).then((bitmap) => { if (bitmap && currentFrame.current === index) paint(index); });
+    for (let offset = 1; offset <= 4; offset += 1) {
+      const neighbor = index + direction * offset;
+      if (neighbor >= 0 && neighbor < FRAME_COUNT) void loadFrame(neighbor);
+    }
   });
 
   useEffect(() => {
@@ -107,8 +115,8 @@ export default function HomePage() {
       }
 
       setLoaded(1);
-      for (let start = 1; start < FRAME_COUNT && !cancelled; start += 8) {
-        const batch = Array.from({ length: Math.min(8, FRAME_COUNT - start) }, (_, offset) => start + offset);
+      for (let start = 1; start < INITIAL_FRAME_COUNT && !cancelled; start += 4) {
+        const batch = Array.from({ length: Math.min(4, INITIAL_FRAME_COUNT - start) }, (_, offset) => start + offset);
         await Promise.all(batch.map(loadFrame));
         if (!cancelled) setLoaded(start + batch.length);
       }
@@ -149,7 +157,7 @@ export default function HomePage() {
               </div>
             </motion.div>
           </motion.div>
-          {!ready && <div className="frame-loader" aria-hidden="true"><span style={{ width: `${Math.round((loaded / FRAME_COUNT) * 100)}%` }} /></div>}
+          {!ready && <div className="frame-loader" aria-hidden="true"><span style={{ width: `${Math.round((loaded / INITIAL_FRAME_COUNT) * 100)}%` }} /></div>}
         </div>
       </section>
     </main>
